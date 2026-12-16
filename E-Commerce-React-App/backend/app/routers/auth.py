@@ -4,10 +4,26 @@ from mysql.connector import Error,IntegrityError,errorcode
 from pydantic import BaseModel,Field,ConfigDict,EmailStr,StringConstraints
 from pwdlib import PasswordHash  #pip install pwdlib
 from database import Database
+import hmac
+import secrets
+import logging
+import os
+import smtplib
+import ssl 
+from contextlib import contextmanager
+from datetime import datetime,timedelta,timezone
+from email.message import EmailMessage
 #Registration endpoint...
 router = APIRouter(prefix="/auth",tags=["Auth"])
-hasher = PasswordHash.recommended()
-
+password_hasher = PasswordHash.recommended()
+logger = logging.getLogger("uvicorn.error")
+#now otp validations
+OTP_LIFETIME = timedelta(minutes=5)
+OTP_RESEND_DELAY = timedelta(seconds=60)
+OTP_MAX_ATTEMPTS = 5
+SEND_OTP_RESPONSE = {
+    "message":"If the account needs verification,a code will be sent"
+}
 class RegisterInput(BaseModel):
     model_config = ConfigDict(extra = "forbid")
     name: Annotated[str,
@@ -24,9 +40,53 @@ class RegisteredUser(BaseModel):
     email : EmailStr
     is_verified : bool
 
-@router.post("/register",response_model=RegisteredUser, 
-            status_code=201)
-def register(user:RegisterInput,db:Database):
+class SendOTPInput(BaseModel):
+    email : EmailStr
+class VerifyOTPInput(BaseModel):
+    email:EmailStr
+    otp  :str = Field(pattern=r"^[0-9]{6}$")
+class UserOutput(BaseModel):
+    id: int
+    name: str
+    email: EmailStr
+    is_verified: bool
+class LoginInput(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1,max_length=100)
+
+#Database and OTP helpers
+@contextmanager
+def transaction(db):
+    db.start_transaction()
+    try:
+        with db.cursor(dictionary=True) as cursor:
+            yield cursor
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+def utc_now():
+    #The OTP columns store UTC in MySQL Datetime fields
+    return datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+#We will define otpfunction
+def hash_otp(user_id:int,otp:str)->str:
+    secret = os.getenv("OTP_SECRET", "").strip()
+    if not secret:
+        logger.error("OTP_SECRET is missing")
+        raise HTTPException(
+            status_code=503,
+            detail="Email Verification is not available"
+        )
+    return hmac.digest(
+        secret.encode("utf-8"),
+        f"{user_id}:{otp}".encode("utf-8"),
+        "sha256",
+    ).hex()
+#Define Send OTP Function
+
+@router.post("/register", response_model=RegisteredUser,
+            status_code = 201)
+def register(user:RegisterInput, db: Database):
     email = user.email.lower()
     hashed_password = hasher.hash(user.password)
     try:
@@ -34,24 +94,24 @@ def register(user:RegisterInput,db:Database):
             cursor.execute(
                 """INSERT INTO USERS(name,email,password_hash)
                 VALUES (%s,%s,%s)
-                """,(user.name,email,hashed_password),
+                """,(user.name, email, hashed_password),
             )
             result = RegisteredUser(
                 id=cursor.lastrowid,
                 name=user.name,
-                email=email,is_verified=False,
+                email=email, is_verified=False,
             )
         db.commit()
     except IntegrityError as exec:
         db.rollback()
         if exec.errno == errorcode.ER_DUP_ENTRY:
             raise HTTPException(
-                status_code = 409,
-                detail = "An account with this mail already exist"
+                status_code=409,
+                detail ="An account with this mail already exists"
             ) from exec
     except Error:
         db.rollback()
         raise
     return result
-#validateinput --> hashpassword -->insertinto MYASQL --> commit
-#return the public user field-->React can recieve
+#Validateinput -->hashpassword-->insertinto MYSQL -->commit
+#-->return the public user fields -->React can receive
