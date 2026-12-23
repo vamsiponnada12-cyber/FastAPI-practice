@@ -1,8 +1,8 @@
-
+import { Link,useNavigate } from "react-router-dom";
 function Home() {
+  const navigate = useNavigate();
   return (
     <div className="shopease-home">
-
       {/* Hero Section */}
       <section className="hero">
         <div>
@@ -13,7 +13,9 @@ function Home() {
             Explore the latest trends in fashion, electronics,
             lifestyle and more.
           </p>
-          <button>Explore Products</button>
+          <button type="button" onClick={() => navigate("/products")}>
+          Explore Products
+          </button>
         </div>
         <img
           src="https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=900"
@@ -55,7 +57,7 @@ function Home() {
         <p>Discover our handpicked collection</p>
 
         <div className="products">
-         
+
 
           <div className="product">
             <img src="https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=400" alt="Watch" />
