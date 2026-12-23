@@ -1,0 +1,27 @@
+# VS Code
+.vscode/
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+env/
+.venv/
+
+# Environment
+.env
+.env.*
+
+# React / Node
+node_modules/
+
+# Build files
+dist/
+build/
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
